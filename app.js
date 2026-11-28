@@ -17,6 +17,7 @@
   const fmtPct = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus",
     "September", "Oktober", "November", "Desember"];
+  const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
   function rp(x) { return (x < 0 ? "-Rp" : "Rp") + fmtAngka.format(Math.abs(Math.round(x))); }
   function rpRingkas(x) {
@@ -304,7 +305,8 @@
     const g = (v) => cs.getPropertyValue(v).trim();
     return { seri1: g("--seri-1"), seri2: g("--seri-2"), garis: g("--garis"), sumbu: g("--sumbu"),
       tinta: g("--tinta"), tinta2: g("--tinta-2"), redup: g("--tinta-redup"), permukaan: g("--permukaan"),
-      grafik: g("--grafik"), lokasi1: g("--lokasi-1"), lokasi2: g("--lokasi-2"), heroTinta: g("--hero-tinta") || "#ffffff" };
+      grafik: g("--grafik"), lokasi1: g("--lokasi-1"), lokasi2: g("--lokasi-2"), heroTinta: g("--hero-tinta") || "#ffffff",
+      heroA: g("--hero-a") || "#056839" };
   }
   /** "#rrggbb" -> "rgba(r,g,b,a)" */
   function rgba(hex, a) {
@@ -401,11 +403,58 @@
     el.innerHTML = tampil ? `<span><i style="background:${W.seri1}"></i>Shopee</span><span><i style="background:${W.seri2}"></i>Non-Shopee</span>` : "";
   }
 
-  function garisMini(label, nilai) {
+  /** Garis bidik vertikal + titik yang disorot di grafik kecil kartu utama (digambar di atas garis). */
+  const pluginBidik = {
+    id: "bidik",
+    afterDatasetsDraw(chart) {
+      const akt = chart.getActiveElements();
+      if (!akt.length) return;
+      const { x, y } = akt[0].element, area = chart.chartArea, c = chart.ctx, W = warna();
+      c.save();
+      c.strokeStyle = rgba(W.heroTinta, 0.6); c.lineWidth = 1; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(Math.round(x) + 0.5, area.top); c.lineTo(Math.round(x) + 0.5, area.bottom); c.stroke();
+      c.setLineDash([]);
+      c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fillStyle = W.heroA; c.fill();
+      c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.fillStyle = W.heroTinta; c.fill();
+      c.restore();
+    },
+  };
+
+  /** Tooltip HTML untuk grafik kecil: tanggal, Penghasilan Akhir, dan (di "Semua") rincian per sumber. */
+  function tipGarisMini(ctx) {
+    const { chart, tooltip } = ctx, kotak = chart.canvas.parentNode;
+    let tip = kotak.querySelector(".tip-garis");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "tip-garis"; tip.setAttribute("aria-hidden", "true");
+      kotak.appendChild(tip);
+    }
+    if (!tooltip.opacity || !tooltip.dataPoints || !tooltip.dataPoints.length) { tip.classList.remove("tampil"); return; }
+    const k = tooltip.dataPoints[0].dataIndex, m = chart.$mini || {};
+    const rinci = (m.rincian || []).map((r) => `<span class="baris"><i style="background:${r.warna}"></i>${esc(r.nama)}<b>${rp(r.data[k] || 0)}</b></span>`).join("");
+    tip.innerHTML = `<span class="tgl">${esc((m.judul || [])[k] || "")}</span><span class="jumlah">${rp(m.nilai[k] || 0)}</span>${rinci}`;
+    tip.classList.add("tampil");
+    // di atas titik; pindah ke bawah kalau tidak muat di dalam kartu; tetap di dalam lebar kartu
+    const el = tooltip.dataPoints[0].element, lebar = kotak.clientWidth, w = tip.offsetWidth, h = tip.offsetHeight;
+    const kiri = Math.max(6, Math.min(lebar - w - 6, el.x - w / 2));
+    let atas = el.y - h - 14;
+    if (kotak.offsetTop + atas < 6) atas = el.y + 14;
+    tip.style.transform = `translate(${Math.round(kiri)}px, ${Math.round(atas)}px)`;
+  }
+
+  /** Ketuk di luar grafik kecil (HP) atau keluar dari grafik: sembunyikan garis bidik dan tooltip. */
+  function lepasBidik() {
+    const ch = grafik["garis-mini"];
+    if (!ch || !ch.getActiveElements().length) return;
+    ch.setActiveElements([]); ch.tooltip.setActiveElements([], { x: 0, y: 0 }); ch.update("none");
+  }
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest || !e.target.closest(".garis-mini")) lepasBidik(); }, { passive: true });
+
+  function garisMini(label, nilai, rincian) {
     const cv = $("garis-mini");
     if (!cv) return;
     if (!nilai.length) { hapusGrafik("garis-mini"); return; }
-    const tinta = warna().heroTinta;
+    const W = warna(), tinta = W.heroTinta;
     const isi = (ctx) => {
       const { chart } = ctx, area = chart.chartArea;
       if (!area) return rgba(tinta, 0.15);
@@ -414,9 +463,12 @@
       return g;
     };
     const titik = (c) => (c.dataIndex === nilai.length - 1 ? 3.5 : 0);
+    const mini = { judul: label, nilai, rincian: rincian || null };
     if (GERAK()) { cv.classList.remove("gambar"); void cv.offsetWidth; cv.classList.add("gambar"); }
     const ch = grafik["garis-mini"];
     if (ch) {
+      ch.$mini = mini;
+      ch.setActiveElements([]); ch.tooltip.setActiveElements([], { x: 0, y: 0 });
       Object.assign(ch.data.datasets[0], { data: nilai, pointRadius: titik, backgroundColor: isi,
         borderColor: rgba(tinta, 0.95), pointBackgroundColor: tinta });
       ch.data.labels = label;
@@ -427,15 +479,32 @@
       type: "line",
       data: { labels: label, datasets: [{ data: nilai, borderColor: rgba(tinta, 0.95), borderWidth: 2,
         tension: 0.35, fill: true, backgroundColor: isi, pointRadius: titik, pointBackgroundColor: tinta,
-        pointBorderWidth: 0 }] },
+        pointBorderWidth: 0, pointHoverRadius: 0, pointHitRadius: 0 }] },
       options: {
-        responsive: true, maintainAspectRatio: false, events: [],
+        responsive: true, maintainAspectRatio: false,
+        // mouse: ikut kursor; HP: ketuk atau geser jari di atas grafik. "mouseout" sengaja tidak dipakai:
+        // browser HP mengirim mouseout tiruan sesudah ketukan, sehingga tooltip langsung hilang.
+        // Tooltip ditutup oleh pointerleave (mouse) atau ketukan di luar grafik (HP).
+        events: ["mousemove", "click", "touchstart", "touchmove"],
+        interaction: { mode: "index", intersect: false, axis: "x" },
         animation: GERAK() ? { duration: 900, easing: "easeOutQuart" } : false,
-        layout: { padding: { top: 8, right: 8, left: 0, bottom: 0 } },
-        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        layout: { padding: { top: 10, right: 8, left: 0, bottom: 0 } },
+        plugins: { legend: { display: false }, tooltip: { enabled: false, external: tipGarisMini } },
         scales: { x: { display: false }, y: { display: false, beginAtZero: true } },
       },
+      plugins: [pluginBidik],
     });
+    grafik["garis-mini"].$mini = mini;
+    // kartu berhenti miring selama kursor membidik grafik, supaya garis bidik tepat di bawah kursor
+    const kartu = cv.closest(".kartu"), kotak = cv.parentNode;
+    if (kartu && !kotak.dataset.bidik) {
+      kotak.dataset.bidik = "1";
+      kotak.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") kartu.classList.add("bidik"); });
+      kotak.addEventListener("pointerleave", (e) => {
+        kartu.classList.remove("bidik");
+        if (e.pointerType === "mouse") lepasBidik();
+      });
+    }
   }
 
   function histogram(id, stat, fmt) {
@@ -725,12 +794,14 @@
       return ix === 0 || p[1] === 1 ? [BULAN[p[1] - 1], String(p[0])] : BULAN[p[1] - 1]; });
     const judul = label.map((k) => { const p = k.split("-").map(Number);
       return harian ? p[2] + " " + BULAN[p[1] - 1] + " " + p[0] : BULAN[p[1] - 1] + " " + p[0]; });
+    const judulHari = harian ? label.map((k, ix) => { const p = k.split("-").map(Number);
+      return HARI[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] + ", " + judul[ix]; }) : judul;
     $("tren-satuan-1").textContent = $("tren-satuan-2").textContent = harian ? "per hari" : "per bulan";
     const judulTip = (it) => judul[it[0].dataIndex];
     grafikTren("tren-pa", tampil, seriPA, { sumbuY: (v) => rpRingkas(v), judul: judulTip, teks: rp });
     grafikTren("tren-n", tampil, seriN, { sumbuY: (v) => (Number.isInteger(v) ? v : ""), judul: judulTip,
       teks: (v) => fmtAngka.format(v) + " pesanan" });
-    garisMini(judul, pa);
+    garisMini(judulHari, pa, s === "semua" ? seriPA : null);
   }
 
   // ------------------------------------------------------------------ lokasi

@@ -395,6 +395,22 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--aksen); out
 /* kanvas tidak ikut menentukan tinggi kartu, supaya kartu bisa mengecil saat jumlah baris ringkasan berubah */
 .kpi .utama .garis-mini canvas { position: absolute; left: 0; top: 0; }
 @media (min-width: 720px) { .kpi .utama .garis-mini { min-height: 64px; } }
+.kpi .utama .garis-mini canvas { touch-action: pan-y; }
+/* tooltip garis bidik di grafik kecil kartu utama */
+.kpi .utama .tip-garis {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none;
+  display: grid; gap: 2px; min-width: 132px; max-width: calc(100% - 12px); white-space: nowrap;
+  padding: 8px 11px 9px; border-radius: 10px; border: 1px solid var(--garis);
+  background: var(--permukaan); color: var(--tinta); box-shadow: var(--bayangan-angkat);
+  font-size: 12px; line-height: 1.35; opacity: 0; transition: opacity 140ms var(--ease);
+}
+.kpi .utama .tip-garis.tampil { opacity: 1; }
+.tip-garis .tgl { color: var(--tinta-2); font-size: 11.5px; }
+.tip-garis .jumlah { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tip-garis .baris { display: flex; align-items: center; gap: 6px; color: var(--tinta-2); font-size: 11.5px; }
+.tip-garis .jumlah + .baris { margin-top: 3px; padding-top: 5px; border-top: 1px solid var(--garis); }
+.tip-garis .baris i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.tip-garis .baris b { margin-left: auto; padding-left: 12px; color: var(--tinta); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* porsi Shopee dan non-Shopee */
 .seg-batang.tipis { height: 14px; margin: 14px 0 10px; border-radius: 5px; }
@@ -636,6 +652,8 @@ button.baris-batang:active { transform: scale(.99); }
     box-shadow: var(--bayangan-angkat);
   }
   .kpi .kartu.miring:hover::after { opacity: 1; }
+  /* saat kursor membidik grafik kecil, kartu tidak miring supaya garis bidik tepat di bawah kursor */
+  .kpi .kartu.miring.bidik:hover { transform: translateY(-3px); }
 }
 
 /* pergantian tema: lingkaran warna baru melebar dari tombol yang ditekan */
@@ -651,6 +669,7 @@ button.baris-batang:active { transform: scale(.99); }
 .kelopak { position: fixed; z-index: 50; pointer-events: none; width: 10px; height: 14px; border-radius: 60% 0 60% 0; will-change: transform, opacity; }
 
 @media (prefers-reduced-motion: reduce) {
+  .kpi .utama .tip-garis { transition: none; }
   .bunga-latar, .kpi .utama .bintang, .kelopak { display: none; }
   .merek::after, .masuk-merek::after { animation: none; background: none; }
   .kpi .utama { animation: none; }
