@@ -88,12 +88,10 @@
     const dari = typeof el._nilai === "number" && isFinite(el._nilai) ? el._nilai : 0;
     el._nilai = nilai;
     cancelAnimationFrame(el._raf);
-    const tersembunyi = el.closest(".muncul:not(.terlihat)");
-    if (!GERAK() || typeof nilai !== "number" || !isFinite(nilai) || tersembunyi || dari === nilai) {
+    if (!GERAK() || typeof nilai !== "number" || !isFinite(nilai) || dari === nilai) {
       el.textContent = fmt(nilai); return;
     }
-    el.classList.remove("letup"); void el.offsetWidth; el.classList.add("letup");
-    const t0 = performance.now(), lama = 900;
+    const t0 = performance.now(), lama = 700;
     const langkah = (t) => {
       const p = Math.min(1, (t - t0) / lama), e = 1 - Math.pow(1 - p, 4);
       el.textContent = fmt(p < 1 ? dari + (nilai - dari) * e : nilai);
@@ -102,64 +100,26 @@
     el._raf = requestAnimationFrame(langkah);
   }
 
-  function ulangGerak(el) {
-    el.querySelectorAll("canvas").forEach((cv) => {
-      const c = window.Chart && Chart.getChart(cv);
-      if (c) { c.$tiba = false; c.reset(); c.update(); }
-    });
-    el.querySelectorAll("[data-hitung]").forEach((n) => {
-      if (typeof n._target === "number") { n._nilai = 0; hitungNaik(n, n._target, n._fmt); }
-    });
-    el.querySelectorAll(".seg, .isi").forEach((s) => {
-      const prop = s.classList.contains("seg") ? "flexGrow" : "width";
-      const v = s.style[prop];
-      s.style.transition = "none"; s.style[prop] = prop === "width" ? "0%" : "0";
-      void s.offsetWidth;
-      s.style.transition = ""; s.style[prop] = v;
-    });
+  const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+  /** Lebar batang baru; batang tumbuh dari lebar lamanya lewat transform (tanpa menganimasikan width). */
+  function aturLebar(bar, persen, tunda) {
+    const lama = bar.getBoundingClientRect().width;
+    bar.style.width = persen + "%";
+    if (!GERAK() || !bar.animate) return;
+    const baru = bar.getBoundingClientRect().width;
+    if (!baru || Math.abs(baru - lama) < 1) return;
+    bar.animate([{ transform: `scaleX(${lama / baru})` }, { transform: "scaleX(1)" }],
+      { duration: 500, delay: tunda || 0, easing: EASE, fill: "backwards" });
   }
 
-  const pengamat = "IntersectionObserver" in window ? new IntersectionObserver((entri) => {
-    for (const e of entri) {
-      if (!e.isIntersecting) continue;
-      const el = e.target;
-      pengamat.unobserve(el);
-      el.classList.add("terlihat");
-      ulangGerak(el);
-      setTimeout(() => el.style.removeProperty("--tunda"), 1200);
-    }
-  }, { rootMargin: "0px 0px -6% 0px", threshold: 0.12 }) : null;
-
-  function daftarkanMuncul(el, tunda) {
-    if (!pengamat || !GERAK()) return;
-    el.classList.add("muncul");
-    el.style.setProperty("--tunda", (tunda || 0) + "ms");
-    pengamat.observe(el);
-  }
-
-  /** Penanda pilihan yang bergeser di bawah tombol aktif. */
+  /** Tombol pilihan yang aktif digulir ke dalam pandangan kalau barisnya lebih lebar dari layar. */
   function pasangIndikator(wadah) {
-    if (!wadah) return;
-    let ind = wadah.querySelector(":scope > .indikator");
-    const baru = !ind;
-    if (baru) {
-      ind = document.createElement("span"); ind.className = "indikator"; ind.setAttribute("aria-hidden", "true");
-      wadah.prepend(ind);
-    }
+    if (!wadah || wadah.scrollWidth <= wadah.clientWidth) return;
     const aktif = wadah.querySelector('button[aria-checked="true"]');
-    if (!aktif || !aktif.offsetWidth) { ind.style.opacity = "0"; return; }
-    const lompat = baru || ind.style.opacity === "0" || !GERAK();
-    if (lompat) ind.style.transition = "none";
-    ind.style.opacity = "1";
-    ind.style.width = aktif.offsetWidth + "px";
-    ind.style.height = aktif.offsetHeight + "px";
-    ind.style.transform = `translate(${aktif.offsetLeft}px, ${aktif.offsetTop}px)`;
-    if (lompat) { void ind.offsetWidth; ind.style.transition = ""; }
-    if (wadah.scrollWidth > wadah.clientWidth) {
-      const kiri = aktif.offsetLeft, kanan = kiri + aktif.offsetWidth;
-      if (kiri < wadah.scrollLeft || kanan > wadah.scrollLeft + wadah.clientWidth) {
-        wadah.scrollTo({ left: Math.max(0, kiri - 24), behavior: GERAK() && !baru ? "smooth" : "auto" });
-      }
+    if (!aktif) return;
+    const kiri = aktif.offsetLeft, kanan = kiri + aktif.offsetWidth;
+    if (kiri < wadah.scrollLeft || kanan > wadah.scrollLeft + wadah.clientWidth) {
+      wadah.scrollTo({ left: Math.max(0, kiri - 24), behavior: GERAK() ? "smooth" : "auto" });
     }
   }
 
@@ -306,7 +266,7 @@
     return { seri1: g("--seri-1"), seri2: g("--seri-2"), garis: g("--garis"), sumbu: g("--sumbu"),
       tinta: g("--tinta"), tinta2: g("--tinta-2"), redup: g("--tinta-redup"), permukaan: g("--permukaan"),
       grafik: g("--grafik"), lokasi1: g("--lokasi-1"), lokasi2: g("--lokasi-2"), heroTinta: g("--hero-tinta") || "#ffffff",
-      heroA: g("--hero-a") || "#056839" };
+      heroA: g("--hero") || "#056839", netral: g("--netral") || "#dcdbd6" };
   }
   /** "#rrggbb" -> "rgba(r,g,b,a)" */
   function rgba(hex, a) {
@@ -317,24 +277,29 @@
   function animasiBatang() {
     if (!GERAK()) return false;
     return {
-      duration: 800, easing: "easeOutQuart",
-      delay: (c) => (c.type === "data" && c.mode === "default" && !c.chart.$tiba ? Math.min(c.dataIndex * 35, 600) : 0),
+      duration: 600, easing: "easeOutQuart",
+      delay: (c) => (c.type === "data" && c.mode === "default" && !c.chart.$tiba ? Math.min(c.dataIndex * 20, 240) : 0),
       onComplete: (c) => { c.chart.$tiba = true; },
     };
   }
 
+  /** Tooltip grafik: permukaan kartu, garis tipis, tanpa warna sendiri. */
+  function gayaTooltip(W) {
+    return { backgroundColor: W.permukaan, titleColor: W.tinta, bodyColor: W.tinta2, footerColor: W.tinta, borderColor: W.garis,
+      borderWidth: 1, padding: { x: 12, y: 8 }, cornerRadius: 8, titleFont: { weight: "500" }, footerFont: { weight: "500" } };
+  }
+  const gayaTik = (W) => ({ color: W.redup, font: { size: 11 } });
+
   function grafikBatang(id, label, nilai, opsi) {
-    const W = warna(), isi = W.grafik;
+    const W = warna(), isi = opsi.warna || W.grafik;
     const options = {
       responsive: true, maintainAspectRatio: false, animation: animasiBatang(),
-      plugins: { legend: { display: false }, tooltip: {
-        backgroundColor: W.permukaan, titleColor: W.tinta, bodyColor: W.tinta2, borderColor: W.garis, borderWidth: 1,
-        padding: 10, cornerRadius: 10, displayColors: false, callbacks: opsi.tooltip } },
+      plugins: { legend: { display: false }, tooltip: Object.assign(gayaTooltip(W), { displayColors: false, callbacks: opsi.tooltip }) },
       scales: {
-        x: { grid: { display: false }, border: { color: W.sumbu }, ticks: { color: W.redup, font: { size: 10 },
-          maxRotation: 0, autoSkip: true, autoSkipPadding: 8 } },
+        x: { grid: { display: false }, border: { color: W.sumbu }, ticks: Object.assign(gayaTik(W), {
+          maxRotation: 0, autoSkip: true, autoSkipPadding: 8 }) },
         y: { beginAtZero: true, grid: { color: W.garis, lineWidth: 1 }, border: { display: false },
-          ticks: { color: W.redup, font: { size: 10 }, maxTicksLimit: 4, callback: opsi.sumbuY || ((v) => v) } },
+          ticks: Object.assign(gayaTik(W), { maxTicksLimit: 3, callback: opsi.sumbuY || ((v) => v) }) },
       },
     };
     const ch = grafik[id];
@@ -348,7 +313,7 @@
     grafik[id] = new Chart($(id), {
       type: "bar",
       data: { labels: label, datasets: [{ data: nilai, backgroundColor: isi, hoverBackgroundColor: isi,
-        borderRadius: 4, borderSkipped: "start", maxBarThickness: 24, categoryPercentage: 0.9, barPercentage: 0.92 }] },
+        borderRadius: 2, borderSkipped: "start", maxBarThickness: 20, categoryPercentage: 0.9, barPercentage: 0.88 }] },
       options,
     });
   }
@@ -362,7 +327,7 @@
     const atas = (i) => banyak && seri[1].data[i] > 0;
     const datasets = seri.map((s, k) => ({
       label: s.nama, data: s.data, backgroundColor: s.warna, hoverBackgroundColor: s.warna,
-      borderSkipped: "start", maxBarThickness: 24, categoryPercentage: 0.9, barPercentage: 0.92,
+      borderSkipped: "start", maxBarThickness: 28, categoryPercentage: 0.8, barPercentage: 0.9,
       borderRadius: k === 0 && banyak ? (c) => (atas(c.dataIndex) ? 0 : 4) : 4,
       borderWidth: k === 0 && banyak ? (c) => (atas(c.dataIndex) && seri[0].data[c.dataIndex] > 0 ? { top: 2 } : 0) : 0,
       borderColor: W.permukaan,
@@ -370,19 +335,18 @@
     const options = {
       responsive: true, maintainAspectRatio: false, animation: animasiBatang(),
       interaction: banyak ? { mode: "index", intersect: false } : { mode: "nearest", intersect: true },
-      plugins: { legend: { display: false }, tooltip: {
-        backgroundColor: W.permukaan, titleColor: W.tinta, bodyColor: W.tinta2, footerColor: W.tinta, borderColor: W.garis,
-        borderWidth: 1, padding: 10, cornerRadius: 10, displayColors: banyak, boxWidth: 10, boxHeight: 10, boxPadding: 4,
+      plugins: { legend: { display: false }, tooltip: Object.assign(gayaTooltip(W), {
+        displayColors: banyak, boxWidth: 8, boxHeight: 8, boxPadding: 4,
         callbacks: {
           title: opsi.judul,
           label: (it) => (banyak ? it.dataset.label + ": " : "") + opsi.teks(it.raw),
           footer: banyak ? (it) => "Total: " + opsi.teks(it.reduce((a, x) => a + x.raw, 0)) : undefined,
-        } } },
+        } }) },
       scales: {
-        x: { stacked: banyak, grid: { display: false }, border: { color: W.sumbu }, ticks: { color: W.redup, font: { size: 10 },
-          maxRotation: 0, autoSkip: true, autoSkipPadding: 8 } },
+        x: { stacked: banyak, grid: { display: false }, border: { color: W.sumbu }, ticks: Object.assign(gayaTik(W), {
+          maxRotation: 0, autoSkip: true, autoSkipPadding: 8 }) },
         y: { stacked: banyak, beginAtZero: true, grid: { color: W.garis, lineWidth: 1 }, border: { display: false },
-          ticks: { color: W.redup, font: { size: 10 }, maxTicksLimit: 4, callback: opsi.sumbuY } },
+          ticks: Object.assign(gayaTik(W), { maxTicksLimit: 4, callback: opsi.sumbuY }) },
       },
     };
     const ch = grafik[id];
@@ -464,7 +428,6 @@
     };
     const titik = (c) => (c.dataIndex === nilai.length - 1 ? 3.5 : 0);
     const mini = { judul: label, nilai, rincian: rincian || null };
-    if (GERAK()) { cv.classList.remove("gambar"); void cv.offsetWidth; cv.classList.add("gambar"); }
     const ch = grafik["garis-mini"];
     if (ch) {
       ch.$mini = mini;
@@ -472,7 +435,7 @@
       Object.assign(ch.data.datasets[0], { data: nilai, pointRadius: titik, backgroundColor: isi,
         borderColor: rgba(tinta, 0.95), pointBackgroundColor: tinta });
       ch.data.labels = label;
-      ch.options.animation = GERAK() ? { duration: 900, easing: "easeOutQuart" } : false;
+      ch.options.animation = GERAK() ? { duration: 600, easing: "easeOutQuart" } : false;
       ch.update(); return;
     }
     grafik["garis-mini"] = new Chart(cv, {
@@ -487,7 +450,7 @@
         // Tooltip ditutup oleh pointerleave (mouse) atau ketukan di luar grafik (HP).
         events: ["mousemove", "click", "touchstart", "touchmove"],
         interaction: { mode: "index", intersect: false, axis: "x" },
-        animation: GERAK() ? { duration: 900, easing: "easeOutQuart" } : false,
+        animation: GERAK() ? { duration: 600, easing: "easeOutQuart" } : false,
         layout: { padding: { top: 10, right: 8, left: 0, bottom: 0 } },
         plugins: { legend: { display: false }, tooltip: { enabled: false, external: tipGarisMini } },
         scales: { x: { display: false }, y: { display: false, beginAtZero: true } },
@@ -495,29 +458,29 @@
       plugins: [pluginBidik],
     });
     grafik["garis-mini"].$mini = mini;
-    // kartu berhenti miring selama kursor membidik grafik, supaya garis bidik tepat di bawah kursor
-    const kartu = cv.closest(".kartu"), kotak = cv.parentNode;
-    if (kartu && !kotak.dataset.bidik) {
+    // mouse keluar dari grafik: tutup garis bidik
+    const kotak = cv.parentNode;
+    if (!kotak.dataset.bidik) {
       kotak.dataset.bidik = "1";
-      kotak.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") kartu.classList.add("bidik"); });
-      kotak.addEventListener("pointerleave", (e) => {
-        kartu.classList.remove("bidik");
-        if (e.pointerType === "mouse") lepasBidik();
-      });
+      kotak.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") lepasBidik(); });
     }
   }
 
-  function histogram(id, stat, fmt) {
+  /** Sebaran nilai dalam 10 kelompok. Kelompok yang memuat nilai terpilih (minimum, median, dst.) diberi warna aksen. */
+  function histogram(id, stat, fmt, sorot) {
     const u = stat.urut;
     const q = (p) => u[Math.min(u.length - 1, Math.max(0, Math.round(p * (u.length - 1))))];
     let lo = q(0.02), hi = q(0.98);
     if (hi <= lo) { lo = u[0]; hi = u[u.length - 1]; }
     const nb = hi > lo ? 10 : 1, lebar = (hi - lo) / nb || 1;
+    const kelompok = (v) => Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / lebar)));
     const hit = new Array(nb).fill(0);
-    for (const v of u) hit[Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / lebar)))]++;
+    for (const v of u) hit[kelompok(v)]++;
     const batas = hit.map((_, k) => [lo + k * lebar, lo + (k + 1) * lebar]);
     const label = batas.map((b) => fmt.sumbu(b[0]));
+    const W = warna(), ks = typeof sorot === "number" && isFinite(sorot) ? kelompok(sorot) : -1;
     grafikBatang(id, label, hit, {
+      warna: hit.map((_, k) => (k === ks ? W.grafik : W.netral)),
       sumbuY: (v) => (Number.isInteger(v) ? v : ""),
       tooltip: {
         title: (it) => {
@@ -532,57 +495,25 @@
   }
 
   // ------------------------------------------------------------------ ringkasan
-  const IKON = {
-    naik: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>',
-    label: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
-    tas: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
-    kotak: '<path d="M21 8l-9-5-9 5 9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
-    persen: '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
-    pai: '<path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/>',
-    jam: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
-  };
-  const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const KPI = [
-    { id: "pa", kelas: "utama", label: "Penghasilan Akhir", ikon: IKON.naik, fmt: rp },
-    { id: "v", kelas: "lebar", label: "Total Nominal Seluruh Produk", ikon: IKON.label, fmt: rp },
-    { id: "rasio", kelas: "lebar persen", label: "Porsi Potongan Shopee", ikon: IKON.persen,
+    { id: "pa", kelas: "utama", label: "Penghasilan Akhir", fmt: rp },
+    { id: "v", kelas: "lebar", label: "Total Nominal Seluruh Produk", fmt: rp },
+    { id: "rasio", kelas: "lebar persen", label: "Porsi Potongan Shopee",
       fmt: (x) => (isFinite(x) ? fmtPct.format(x * 100) + "%" : "–") },
-    { id: "n", label: "Jumlah pesanan", ikon: IKON.tas, fmt: (x) => fmtAngka.format(x) },
-    { id: "w", label: "Jumlah pcs bersih", ikon: IKON.kotak, fmt: (x) => fmtDes.format(Math.round(x * 100) / 100) },
-    { id: "porsi", kelas: "lebar porsi", label: "Porsi Penghasilan Shopee dan Non-Shopee", ikon: IKON.pai },
+    { id: "n", label: "Jumlah pesanan", fmt: (x) => fmtAngka.format(x) },
+    { id: "w", label: "Jumlah pcs bersih", fmt: (x) => fmtDes.format(Math.round(x * 100) / 100) },
+    { id: "porsi", kelas: "lebar porsi", label: "Porsi Penghasilan Shopee dan Non-Shopee" },
   ];
-
-  // bintang kecil berkelip di kartu utama (posisi dan jeda tetap supaya tidak "melompat")
-  const BINTANG = [[78, 12, 0], [90, 34, 1.1], [64, 22, 2.3], [84, 58, 0.6], [56, 8, 1.8], [94, 76, 2.7]]
-    .map(([x, y, d], i) => `<span class="bintang" aria-hidden="true" style="left:${x}%;top:${y}%;animation-delay:${d}s;width:${8 + (i % 3) * 3}px;height:${8 + (i % 3) * 3}px">`
-      + '<svg viewBox="0 0 20 20"><path d="M10 0l2.4 7.6L20 10l-7.6 2.4L10 20l-2.4-7.6L0 10l7.6-2.4z"/></svg></span>').join("");
 
   function buatKPI() {
     $("kpi").innerHTML = KPI.map((k) => `<div class="kartu ${k.kelas || ""}" id="kartu-${k.id}">
-      <div class="baris-label"><span class="ikon">${svg(k.ikon)}</span><span class="label">${k.label}${k.id === "rasio"
-        ? ' <span class="lencana" id="lencana-rasio">Khusus Shopee</span>' : ""}</span></div>
+      <div class="label">${k.label}${k.id === "rasio" ? ' <span class="lencana" id="lencana-rasio">Khusus Shopee</span>' : ""}</div>
       ${k.id === "porsi" ? `<div class="seg-batang tipis" role="img" id="porsi-batang"><div class="seg"></div><div class="seg"></div></div>
         <div class="legenda">${["Shopee", "Non-Shopee"].map((nama) =>
           `<span><i></i>${nama} <b data-hitung></b> <span class="jml"></span></span>`).join("")}</div>`
         : `<div class="nilai" id="kpi-${k.id}" data-hitung></div>`}
-      ${k.id === "rasio" ? '<div class="meter" aria-hidden="true"><span class="isi" id="kpi-meter"></span></div>' : ""}
       <div class="ket" id="kpi-ket-${k.id}"></div>
-      ${k.kelas === "utama" ? '<div class="garis-mini"><canvas id="garis-mini" aria-hidden="true"></canvas></div>' + BINTANG : ""}</div>`).join("");
-    [...$("kpi").children].forEach((el, i) => { daftarkanMuncul(el, i * 70); pasangMiring(el); });
-  }
-
-  /** Kartu miring sedikit mengikuti kursor (hanya mouse). */
-  function pasangMiring(el) {
-    if (!GERAK() || !window.matchMedia || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-    el.classList.add("miring");
-    el.addEventListener("pointermove", (e) => {
-      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-      el.style.setProperty("--ry", ((x - 0.5) * 7).toFixed(2) + "deg");
-      el.style.setProperty("--rx", ((0.5 - y) * 7).toFixed(2) + "deg");
-      el.style.setProperty("--gx", (x * 100).toFixed(1) + "%");
-      el.style.setProperty("--gy", (y * 100).toFixed(1) + "%");
-    });
-    el.addEventListener("pointerleave", () => { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg"); });
+      ${k.kelas === "utama" ? '<div class="garis-mini"><canvas id="garis-mini" aria-hidden="true"></canvas></div>' : ""}</div>`).join("");
   }
 
   function gambarKPI(baris) {
@@ -604,9 +535,6 @@
       : (pilihan.tanpaRetur ? "Tanpa pesanan retur" : "Termasuk pesanan retur");
     $("kpi-ket-w").textContent = n ? `Rata-rata ${fmtDes.format(nilai.w / n)} pcs per pesanan` : "";
     $("kpi-ket-rasio").textContent = vS ? `Potongan ${rp(vS - paS)} dari ${rp(vS)}` : (n ? "Tidak ada pesanan Shopee pada periode ini" : "");
-    const meter = $("kpi-meter");
-    void meter.offsetWidth;
-    meter.style.width = (isFinite(nilai.rasio) ? Math.max(0, Math.min(1, nilai.rasio)) * 100 : 0) + "%";
     // tampilan kartu menurut sumber; kartu utama setinggi kolom kanan
     $("kartu-rasio").hidden = s === "non";
     $("lencana-rasio").hidden = s !== "semua";
@@ -661,8 +589,7 @@
         <span class="no">#${esc(x.no)}</span>
         <span class="isi-belum"><span>${esc(x.saluran)}${x.cara ? " · " + esc(x.cara) : ""}${typeof x.bayar1 === "number" ? " · bayar pertama " + tglTeks(x.bayar1) : ""}</span>
         <span class="rp">${rinci}</span></span></li>`;
-    el.innerHTML = `<div class="baris-label"><span class="ikon">${svg(IKON.jam)}</span><div>
-        <h3>${judul}</h3><p class="ket">${ket.trim()}</p></div></div>
+    el.innerHTML = `<h3>${judul}</h3><p class="ket">${ket.trim()}</p>
       <ul class="daftar-belum">${BELUM.map((x) => baris(x, sisaDari(x)
           ? `Diterima ${rp(angka(x.pa))} · sisa ${rp(sisaDari(x))} dari ${rp(angka(x.v))}`
           : x.konsinyasi ? "Konsinyasi · menunggu dibayar"
@@ -675,11 +602,11 @@
     { id: "q", grup: "grup-waktu", judul: "Selisih Waktu Bayar - Pesan", jenis: "durasi" },
     { id: "r", grup: "grup-waktu", judul: "Selisih Waktu Dikirim - Bayar", jenis: "durasi" },
     { id: "s", grup: "grup-waktu", judul: "Selisih Waktu Selesai - Dikirim", jenis: "durasi",
-      catatan: "Waktu Selesai = waktu dana lepas." },
+      catatan: "Waktu Selesai = waktu dana lepas" },
     { id: "t", grup: "grup-waktu", judul: "Selisih Antar Waktu Pesan", jenis: "durasi",
-      catatan: "Jarak dari pesanan sebelumnya, diurutkan menurut waktu pesan." },
+      catatan: "Jarak dari pesanan sebelumnya, diurutkan menurut waktu pesan" },
     { id: "u", grup: "grup-waktu", judul: "Selisih Antar Waktu Pengiriman", jenis: "durasi",
-      catatan: "Jarak dari pengiriman sebelumnya, diurutkan menurut waktu kirim." },
+      catatan: "Jarak dari pengiriman sebelumnya, diurutkan menurut waktu kirim" },
     { id: "v", grup: "grup-nilai", judul: "Total Nominal Seluruh Produk", jenis: "rp", total: true },
     { id: "w", grup: "grup-nilai", judul: "Net Count Jumlah Pcs", jenis: "pcs", total: true },
     { id: "pa", grup: "grup-nilai", judul: "Penghasilan Akhir", jenis: "rp", total: true },
@@ -691,10 +618,9 @@
   const STAT_NAMA = { min: "Minimum", maks: "Maksimum", median: "Median", rata: "Rata-rata", total: "Total" };
 
   function buatKartu() {
-    const urutan = {};
     for (const m of METRIK) {
       const el = document.createElement("article");
-      el.className = "kartu angkat";
+      el.className = "kartu";
       el.innerHTML = `<div class="kepala-kartu"><h3>${m.judul}</h3><div class="segmen trek" role="radiogroup" aria-label="Nilai"></div></div>
         <p class="angka-besar" id="nilai-${m.id}" data-hitung></p><p class="angka-ket" id="ket-${m.id}"></p>
         <div class="kanvas"><canvas id="hist-${m.id}" aria-label="Sebaran ${m.judul}"></canvas></div>
@@ -707,8 +633,6 @@
         seg.appendChild(b);
       }
       $(m.grup).appendChild(el);
-      urutan[m.grup] = (urutan[m.grup] || 0) + 1;
-      daftarkanMuncul(el, ((urutan[m.grup] - 1) % 3) * 80);
     }
   }
 
@@ -722,7 +646,7 @@
     pasangIndikator(seg);
     if (m.na) {
       const na = baris.filter((x) => x.bk === "N/A").length;
-      $("cat-" + m.id).textContent = na ? `${na} pesanan bernilai "N/A" tidak ikut dihitung.` : "";
+      $("cat-" + m.id).textContent = na ? `${na} pesanan bernilai "N/A" tidak ikut dihitung` : "";
     }
     if (!st) {
       hitungNaik($("nilai-" + m.id), NaN, () => "–");
@@ -742,7 +666,7 @@
     }
     hitungNaik($("nilai-" + m.id), angka, fmt.teks);
     $("ket-" + m.id).textContent = ket;
-    histogram("hist-" + m.id, st, fmt);
+    histogram("hist-" + m.id, st, fmt, pilih === "total" ? null : st[pilih]);
   }
 
   // ------------------------------------------------------------------ tren
@@ -811,15 +735,14 @@
   ];
 
   function buatLokasi() {
-    LOKASI.forEach((b, i) => {
+    LOKASI.forEach((b) => {
       const el = document.createElement("article");
-      el.className = "kartu angkat";
+      el.className = "kartu";
       el.innerHTML = `<h3>${b.judul}</h3><div class="seg-batang" role="img"><div class="seg"></div><div class="seg"></div></div>
         <div class="legenda">${b.nilai.map(([, nama]) =>
           `<span><i></i>${nama} <b data-hitung></b> <span class="jml"></span></span>`).join("")}</div>
         <p class="catatan"></p>`;
       $("lokasi").appendChild(el);
-      daftarkanMuncul(el, i * 80);
     });
   }
 
@@ -842,7 +765,7 @@
       el.querySelectorAll(".legenda b").forEach((e, k) =>
         hitungNaik(e, tot ? hit[k] / tot : NaN, (v) => (isFinite(v) ? pct(v) : "–")));
       el.querySelectorAll(".jml").forEach((e, k) => { e.textContent = `(${hit[k]})`; });
-      el.querySelector(".catatan").textContent = kosong ? `${kosong} pesanan tanpa data alamat tidak ikut dihitung.` : "";
+      el.querySelector(".catatan").textContent = kosong ? `${kosong} pesanan tanpa data alamat tidak ikut dihitung` : "";
     });
   }
 
@@ -876,14 +799,11 @@
       b.innerHTML = `<span class="nama" title="${esc(it.nama)}">${esc(singkatSKU(it.nama) || "(tanpa varian)")}</span><span class="nilai">${nilaiUkuran(it[pilihan.ukuran])}${porsi
           ? ` <span class="porsi">${pct(it[pilihan.ukuran] / total)}</span>` : ""}</span>
         <span class="jalur"><span class="isi"></span></span>`;
-      const bar = b.querySelector(".isi");
-      bar.style.setProperty("--tunda", Math.min(i * 45, 500) + "ms");
-      isi.push([bar, w]);
+      isi.push([b.querySelector(".isi"), w, Math.min(i * 40, 240)]);
       if (tombol) b.addEventListener("click", () => { pilihan.sku = it.nama; simpanPilihan(); gambarProduk(tersaring(), true); });
       el.appendChild(b);
     });
-    void el.offsetWidth;
-    isi.forEach(([bar, w]) => { bar.style.width = w + "%"; });
+    isi.forEach(([bar, w, t]) => aturLebar(bar, w, t));
   }
 
   function gambarProduk(baris, hanyaVarian) {
@@ -893,7 +813,7 @@
     pasangIndikator($("ukuran-produk"));
     const sku = agregat(rows, (p) => p.sku);
     if (!sku.length) {
-      $("sorot-produk").innerHTML = ""; $("daftar-sku").innerHTML = '<p class="sub">Tidak ada data pada periode ini.</p>';
+      $("sorot-produk").innerHTML = ""; $("daftar-sku").innerHTML = '<p class="sub">Tidak ada data pada periode ini</p>';
       $("judul-varian").textContent = ""; $("daftar-varian").innerHTML = ""; return;
     }
     const atas = sku[0], bawah = sku[sku.length - 1];
@@ -952,7 +872,7 @@
     for (const x of kas(baris)) ambil(x).pa += x.pa;
     const items = [...peta.values()].sort((a, b) => b[u] - a[u] || a.nama.localeCompare(b.nama));
     const el = $("daftar-saluran");
-    if (!items.length) { el.innerHTML = '<p class="sub">Tidak ada pesanan pada periode ini.</p>'; return; }
+    if (!items.length) { el.innerHTML = '<p class="sub">Tidak ada pesanan pada periode ini</p>'; return; }
     const total = items.reduce((a, x) => a + Math.max(0, x[u]), 0);
     const maks = Math.max(1, ...items.map((x) => Math.max(0, x[u])));
     el.innerHTML = "";
@@ -963,13 +883,10 @@
       b.innerHTML = `<span class="nama">${esc(it.nama)}${it.src === "n" && s === "semua" ? ' <span class="ket-sumber">non-Shopee</span>' : ""}</span>
         <span class="nilai">${teksSaluran(it[u])}${total > 0 ? ` <span class="porsi">${pct(Math.max(0, it[u]) / total)}</span>` : ""}</span>
         <span class="jalur"><span class="isi ${it.src === "n" ? "non" : "shopee"}"></span></span>`;
-      const bar = b.querySelector(".isi");
-      bar.style.setProperty("--tunda", Math.min(i * 45, 500) + "ms");
-      isi.push([bar, Math.max(0, it[u]) / maks * 100]);
+      isi.push([b.querySelector(".isi"), Math.max(0, it[u]) / maks * 100, Math.min(i * 40, 240)]);
       el.appendChild(b);
     });
-    void el.offsetWidth;
-    isi.forEach(([bar, w]) => { bar.style.width = w + "%"; });
+    isi.forEach(([bar, w, t]) => aturLebar(bar, w, t));
   }
 
   // ------------------------------------------------------------------ saringan
@@ -981,10 +898,10 @@
       for (const [k, nama] of SUMBER) {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = nama; b.dataset.s = k; b.setAttribute("role", "radio");
-        b.addEventListener("click", (e) => {
+        b.addEventListener("click", () => {
           if (sumber() === k) return;
           pilihan.sumber = k; simpanPilihan();
-          gantiTema(b, e, gambarSemua);
+          gambarSemua();
         });
         $("sumber").appendChild(b);
       }
@@ -1022,28 +939,6 @@
         .observe($("penanda-saringan"));
     }
     buatKPI(); buatLokasi(); buatKartu();
-    document.querySelectorAll("#aplikasi h2").forEach((h) => daftarkanMuncul(h, 0));
-    document.querySelectorAll(".grup > .grid > .kartu, .grup > .kartu").forEach((el, i) => {
-      el.classList.add("angkat");
-      if (!el.classList.contains("muncul")) daftarkanMuncul(el, (i % 2) * 80);
-    });
-  }
-
-  /** Ganti tema dengan lingkaran warna baru yang melebar dari tombol (View Transitions); tanpa dukungan: langsung. */
-  function gantiTema(tombol, e, ubah) {
-    if (!GERAK() || !document.startViewTransition) { ubah(); return; }
-    const r = tombol.getBoundingClientRect();
-    const x = e && e.clientX ? e.clientX : r.left + r.width / 2, y = e && e.clientY ? e.clientY : r.top + r.height / 2;
-    const jauh = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const akar = document.documentElement.style;
-    akar.setProperty("--vt-x", x + "px"); akar.setProperty("--vt-y", y + "px"); akar.setProperty("--vt-r", Math.ceil(jauh) + "px");
-    // warna langsung ke tema baru di dalam lingkaran (transisi warna biasa dimatikan sementara)
-    const html = document.documentElement;
-    html.classList.add("vt");
-    try {
-      const vt = document.startViewTransition(ubah);
-      vt.finished.finally(() => html.classList.remove("vt"));
-    } catch (err) { html.classList.remove("vt"); ubah(); }
   }
 
   function gambarSemua() {
@@ -1105,30 +1000,8 @@
     if (GERAK()) $("aplikasi").classList.add("tiba");
     if (!SUDAH_DIBUAT) { SUDAH_DIBUAT = true; buatSaringan(); }
     gambarSemua();
-    let sudah = false;
-    try { sudah = sessionStorage.getItem("ganeca-konfeti") === "1"; sessionStorage.setItem("ganeca-konfeti", "1"); } catch (e) { /* abaikan */ }
-    if (!sudah) setTimeout(konfeti, 450);
-  }
-
-  /** Kelopak warna logo Ganeca memancar dari logo lalu jatuh. */
-  function konfeti() {
-    const logo = document.querySelector(".merek");
-    if (!GERAK() || !logo || !logo.animate) return;
-    const r = logo.getBoundingClientRect(), x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
-    const warnaK = ["#056839", "#fdce0a", "#ee4d2d", "#1d3461", "#2b8fd0", "#e4232c", "#fdce0a", "#056839"];
-    for (let i = 0; i < 34; i++) {
-      const k = document.createElement("span");
-      k.className = "kelopak"; k.style.left = x0 + "px"; k.style.top = y0 + "px";
-      k.style.background = warnaK[i % warnaK.length];
-      document.body.appendChild(k);
-      const sudut = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.9, cepat = 150 + Math.random() * 260;
-      const dx = Math.cos(sudut) * cepat * 1.2, dy = Math.sin(sudut) * cepat * 0.5, putar = (Math.random() - 0.5) * 900;
-      const anim = k.animate([
-        { transform: "translate(-50%,-50%) scale(.2) rotate(0deg)", opacity: 1 },
-        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1) rotate(${putar / 2}deg)`, opacity: 1, offset: 0.45 },
-        { transform: `translate(calc(-50% + ${dx * 1.3}px), calc(-50% + ${dy + 340}px)) scale(.8) rotate(${putar}deg)`, opacity: 0 },
-      ], { duration: 1500 + Math.random() * 700, easing: "cubic-bezier(.2,.7,.4,1)" });
-      anim.onfinish = () => k.remove();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { Object.values(grafik).forEach((c) => c.update("none")); });
     }
   }
 
@@ -1181,7 +1054,7 @@
           catch (e) { /* abaikan */ }
         }
       } catch (e) {
-        $("pesan-masuk").textContent = e.message === "SANDI" ? "Kata sandi salah." : "Data tidak bisa dibuka (" + e.message + ").";
+        $("pesan-masuk").textContent = e.message === "SANDI" ? "Kata sandi salah" : "Data tidak bisa dibuka (" + e.message + ").";
         goyang($("form-masuk"));
         $("sandi").select();
         sibuk(false);
@@ -1199,7 +1072,7 @@
     location.reload();
   });
 
-  // gambar ulang saat tema perangkat berubah (warna grafik ikut), atur ulang penanda saat ukuran layar berubah
+  // gambar ulang saat tema perangkat berubah (warna grafik ikut); tombol aktif tetap terlihat saat ukuran layar berubah
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (DATA) gambarSemua(); });
   }
@@ -1207,15 +1080,6 @@
   window.addEventListener("resize", () => {
     clearTimeout(jedaUkuran);
     jedaUkuran = setTimeout(() => { if (DATA) document.querySelectorAll(".trek").forEach(pasangIndikator); }, 120);
-  });
-  // riak saat tombol pilihan ditekan
-  document.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest && e.target.closest(".trek button");
-    if (!b || !GERAK()) return;
-    const r = b.getBoundingClientRect(), s = document.createElement("span");
-    s.className = "riak"; s.style.left = (e.clientX - r.left) + "px"; s.style.top = (e.clientY - r.top) + "px";
-    b.appendChild(s);
-    setTimeout(() => s.remove(), 650);
   });
   init();
 })();
