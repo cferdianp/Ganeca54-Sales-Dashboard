@@ -67,7 +67,7 @@
   // DASAR: yang benar-benar dipakai (turun ke "lunas" kalau datanya tidak lengkap).
   const DASAR_NON = "kirim";
   let DATA = null, PESANAN = [], NON = [], BELUM = [], SEMUA = [], PRODUK = [], ADA_NON = false, SUDAH_DIBUAT = false;
-  let KAS_NON = [], DASAR = "lunas";
+  let KAS_NON = [], DASAR = "lunas", LABA = [];
   const pilihan = muatPilihan();
   const grafik = {};
   const SUMBER = [["semua", "Semua"], ["shopee", "Shopee"], ["non", "Non-Shopee"]];
@@ -126,12 +126,24 @@
   // ------------------------------------------------------------------ data
   function siapkan(data) {
     const ix = Object.fromEntries(data.kolom.map((k, i) => [k, i]));
+    // Shopee dihitung pada waktu pengiriman (pengakuan pendapatan SAK EMKM, sama dengan pembukuan);
+    // "sel" = Waktu Selesai (dana lepas), hanya untuk selisih waktu
     PESANAN = data.pesanan.map((a) => ({
-      no: a[ix.no], p: a[ix.p], m: a[ix.m], o: a[ix.o], i: a[ix.i], j: a[ix.j],
-      q: a[ix.q], r: a[ix.r], s: a[ix.s], v: a[ix.v], w: a[ix.w], pa: a[ix.pa], av: a[ix.av],
+      no: a[ix.no], sel: a[ix.p], p: typeof a[ix.o] === "number" ? a[ix.o] : a[ix.p], m: a[ix.m], o: a[ix.o],
+      i: a[ix.i], j: a[ix.j], q: a[ix.q], r: a[ix.r], s: a[ix.s], v: a[ix.v], w: a[ix.w], pa: a[ix.pa], av: a[ix.av],
       ax: a[ix.ax], ay: a[ix.ay], bk: a[ix.bk], retur: !!a[ix.retur], t: null, u: null,
       src: "s", k: "s" + a[ix.no], saluran: "Shopee",
     }));
+    // sudah dikirim, dana belum lepas: Penghasilan Akhir perkiraan Shopee; rincian biaya belum ada
+    const est = data.perkiraan, ex = est ? Object.fromEntries(est.kolom.map((k, i) => [k, i])) : null;
+    if (est) {
+      for (const a of est.pesanan) {
+        PESANAN.push({ no: a[ex.no], sel: null, p: a[ex.o], m: a[ex.m], o: a[ex.o], i: a[ex.i], j: a[ex.j],
+          q: a[ex.q], r: a[ex.r], s: null, v: a[ex.v], w: a[ex.w], pa: a[ex.pa], av: null, ax: null, ay: null, bk: null,
+          retur: !!a[ex.retur], t: null, u: null, src: "s", k: "e" + a[ex.no], saluran: "Shopee", est: true });
+      }
+    }
+    PESANAN = PESANAN.filter((x) => typeof x.p === "number");
     // Selisih antar waktu: dihitung ulang menurut urutan waktu yang sebenarnya
     const urutM = PESANAN.filter((x) => typeof x.m === "number").sort((a, b) => a.m - b.m);
     for (let k = 1; k < urutM.length; k++) urutM[k].t = urutM[k].m - urutM[k - 1].m;
@@ -140,6 +152,14 @@
     const px = Object.fromEntries(data.kolom_produk.map((k, i) => [k, i]));
     PRODUK = data.produk.map((a) => ({ k: "s" + a[px.no], no: a[px.no], sku: a[px.sku], varian: a[px.var], beli: a[px.beli],
       kembali: a[px.kembali], sub: a[px.sub] }));
+    if (est) {
+      const fx = Object.fromEntries(est.kolom_produk.map((k, i) => [k, i]));
+      for (const a of est.produk) {
+        PRODUK.push({ k: "e" + a[fx.no], no: a[fx.no], sku: a[fx.sku], varian: a[fx.var], beli: a[fx.beli],
+          kembali: a[fx.kembali], sub: a[fx.sub] });
+      }
+    }
+    siapkanLaba(data.laba);
     // penjualan non-Shopee: penghasilan = PENGHASILAN AKHIR (Basis Kas); tanggal menurut DASAR
     NON = []; BELUM = [];
     const ns = data.non_shopee;
@@ -202,7 +222,22 @@
     }
   }
 
-  /** Penghasilan Akhir pada saringan sekarang: Shopee per pesanan (Waktu Selesai), non-Shopee per pembayaran. */
+  /** Laba rugi bulanan dari file pembukuan (data.laba). */
+  function siapkanLaba(laba) {
+    LABA = [];
+    if (!laba || !Array.isArray(laba.bulan)) return;
+    const lx = Object.fromEntries(laba.kolom.map((k, i) => [k, i]));
+    for (const a of laba.bulan) {
+      const [y, m] = String(a[lx.bulan]).split("-").map(Number);
+      if (!y || !m || typeof a[lx.laba_bersih] !== "number") continue;
+      LABA.push({ y, m: m - 1, awal: keSerial(y, m - 1, 1), akhir: keSerial(y, m, 1), sementara: !!a[lx.sementara],
+        ket: a[lx.ket] || "", pb: a[lx.penjualan_bersih], hpp: a[lx.hpp], lk: a[lx.laba_kotor], bu: a[lx.beban_usaha],
+        lain: a[lx.lain], lb: a[lx.laba_bersih] });
+    }
+    LABA.sort((a, b) => a.awal - b.awal);
+  }
+
+  /** Penghasilan Akhir pada saringan sekarang: Shopee per pesanan (waktu kirim), non-Shopee per pembayaran. */
   function kas(baris) {
     const [a, b] = rentangPeriode();
     const hasil = baris.filter((x) => x.src === "s" && typeof x.pa === "number")
@@ -215,6 +250,7 @@
   const cocokSumber = (x) => { const s = sumber(); return s === "semua" || (s === "shopee") === (x.src === "s"); };
   function namaPesanan(x) {
     if (x.src === "n") return `Pesanan non-Shopee ke-${x.no}`;
+    if (x.est) return `Pesanan Shopee dikirim ${tglTeks(x.p)}, dana belum lepas`;
     return ADA_NON ? `Pesanan Shopee ke-${x.no}` : `Pesanan ke-${x.no}`;
   }
 
@@ -513,8 +549,11 @@
           `<span><i></i>${nama} <b data-hitung></b> <span class="jml"></span></span>`).join("")}</div>`
         : `<div class="nilai" id="kpi-${k.id}" data-hitung></div>`}
       <div class="ket" id="kpi-ket-${k.id}"></div>
-      ${k.kelas === "utama" ? '<div class="garis-mini"><canvas id="garis-mini" aria-hidden="true"></canvas></div>' : ""}</div>`).join("");
+      ${k.kelas === "utama" ? `<p class="definisi">${DEFINISI_PA}</p>
+        <div class="garis-mini"><canvas id="garis-mini" aria-hidden="true"></canvas></div>` : ""}</div>`).join("");
   }
+  const DEFINISI_PA = "Uang yang diterima dari penjualan setelah potongan marketplace, ongkir, dan promosi. "
+    + "Belum dikurangi HPP dan beban usaha, jadi bukan laba.";
 
   function gambarKPI(baris) {
     const s = sumber(), n = baris.length, uang = kas(baris);
@@ -527,9 +566,11 @@
     const vS = jum(sh, "v"), paS = jum(sh, "pa");
     nilai.rasio = vS ? 1 - paS / vS : NaN;
     for (const k of KPI) if (k.fmt) hitungNaik($("kpi-" + k.id), nilai[k.id], k.fmt);
-    const rata = n ? `ata-rata ${rp(jum(baris, "pa") / n)} per pesanan` : "";
-    $("kpi-ket-pa").textContent = catatan ? `${catatan}${rata ? " · r" + rata : ""}`
-      : (rata ? "R" + rata : "Tidak ada pesanan pada periode ini");
+    const est = sh.filter((x) => x.est);
+    const ketEst = est.length ? `termasuk perkiraan ${rp(jum(est, "pa"))} dari ${est.length} pesanan Shopee yang dananya belum lepas` : "";
+    const rata = n ? `rata-rata ${rp(jum(baris, "pa") / n)} per pesanan` : "";
+    const ketPA = [catatan, ketEst, rata].filter(Boolean).join(" · ");
+    $("kpi-ket-pa").textContent = ketPA ? ketPA.charAt(0).toUpperCase() + ketPA.slice(1) : "Tidak ada pesanan pada periode ini";
     $("kpi-ket-v").textContent = n ? `Rata-rata ${rp(nilai.v / n)} per pesanan` : "";
     $("kpi-ket-n").textContent = s === "semua" ? `${fmtAngka.format(sh.length)} Shopee · ${fmtAngka.format(nn.length)} non-Shopee`
       : (pilihan.tanpaRetur ? "Tanpa pesanan retur" : "Termasuk pesanan retur");
@@ -556,6 +597,72 @@
     el.querySelectorAll(".legenda b").forEach((e, k) => hitungNaik(e, tot ? nilai[k] / tot : NaN, (v) => (isFinite(v) ? pct(v) : "–")));
     el.querySelectorAll(".legenda .jml").forEach((e, k) => { e.textContent = rp(nilai[k]); });
     $("kpi-ket-porsi").textContent = tot ? `Dari Penghasilan Akhir ${rp(tot)} pada periode ini` : "Tidak ada pesanan pada periode ini";
+  }
+
+  // ------------------------------------------------------------------ laba bersih (pembukuan)
+  // Hanya bulan yang ada di periode terpilih; angka selalu per bulan penuh dari sheet Laba Rugi.
+  // [kunci, label, kelas baris, nama lengkap di laporan laba rugi]
+  const POS_LABA = [["pb", "Penjualan bersih"], ["hpp", "HPP", "", "Harga pokok penjualan"], ["lk", "Laba kotor", "sub"],
+    ["bu", "Beban usaha", "", "Beban penjualan, umum, dan administrasi"],
+    ["lain", "Lain-lain", "", "Pendapatan dan beban lain-lain"], ["lb", "Laba bersih", "akhir"]];
+  const namaBulan = (x) => BULAN[x.m] + " " + x.y;
+  /** "Februari–Oktober 2026", "November 2026 – Januari 2027", atau satu bulan. */
+  function rentangBulan(y1, m1, y2, m2) {
+    if (y1 === y2 && m1 === m2) return BULAN[m1] + " " + y1;
+    return BULAN[m1] + (y1 === y2 ? "–" : " " + y1 + " – ") + BULAN[m2] + " " + y2;
+  }
+  let labaTerakhir = 0;
+
+  function gambarLaba() {
+    const grup = $("grup-laba");
+    grup.hidden = !LABA.length;
+    if (!LABA.length) return;
+    const [a, b] = rentangPeriode();
+    const bulan = LABA.filter((x) => x.akhir > a && x.awal < b);
+    const pertama = LABA[0];
+    // penjualan sebelum pembukuan bulanan dimulai (keputusan pemilik: tidak dibukukan per bulan)
+    const ps = SEMUA.map((x) => x.p).filter((x) => typeof x === "number" && x < pertama.awal && x >= a && x < b);
+    let teksSebelum = "";
+    if (ps.length) {
+      const d1 = keTanggal(Math.min(...ps)), d2 = keTanggal(Math.max(...ps));
+      teksSebelum = `Penjualan ${rentangBulan(d1.getUTCFullYear(), d1.getUTCMonth(), d2.getUTCFullYear(), d2.getUTCMonth())}`
+        + " tidak dibukukan per bulan, jadi tidak ada laba bersihnya.";
+    }
+    const catatan = [];
+    if (!bulan.length) {
+      $("kartu-laba").innerHTML = `<div class="laba-ringkas"><div class="label">Laba bersih</div>
+        <div class="nilai" id="laba-nilai">–</div>
+        <div class="ket">Belum ada pembukuan untuk periode ini. Pembukuan bulanan dimulai ${namaBulan(pertama)}.</div></div>
+        ${teksSebelum ? `<p class="catatan">${teksSebelum}</p>` : ""}`;
+      return;
+    }
+    const jumlah = (k) => bulan.reduce((t, x) => t + (typeof x[k] === "number" ? x[k] : 0), 0);
+    const lb = jumlah("lb"), pb = jumlah("pb"), banyak = bulan.length > 1, akhir = bulan[bulan.length - 1];
+    const judul = rentangBulan(bulan[0].y, bulan[0].m, akhir.y, akhir.m);
+    const smt = bulan.filter((x) => x.sementara);
+    if (smt.length) catatan.push(smt.map((x) => `${namaBulan(x)} masih sementara${x.ket ? ` (${esc(x.ket)})` : ""}`).join(", ")
+      + " dan akan berubah setelah tutup buku.");
+    if (bulan.some((x) => x.awal < a || x.akhir > b)) catatan.push("Angka per bulan penuh, tidak dipotong mengikuti rentang tanggal.");
+    if (teksSebelum) catatan.push(teksSebelum);
+    if (sumber() !== "semua") catatan.push("Laba bersih untuk seluruh usaha, Shopee dan non-Shopee.");
+    const sel = (v) => (typeof v === "number" ? rp(v) : "–");
+    const kepala = bulan.map((x) => `<th scope="col">${namaBulan(x)}${x.sementara ? '<span class="sementara">sementara</span>' : ""}</th>`).join("")
+      + (banyak ? '<th scope="col" class="total">Total</th>' : "");
+    const isi = POS_LABA.map(([k, nama, kelas, lengkap]) => `<tr${kelas ? ` class="${kelas}"` : ""}><th scope="row"${
+      lengkap ? ` title="${lengkap}"` : ""}>${nama}</th>${bulan.map((x) => `<td>${sel(x[k])}</td>`).join("")}${
+      banyak ? `<td class="total">${rp(jumlah(k))}</td>` : ""}</tr>`).join("");
+    $("kartu-laba").innerHTML = `<div class="laba-ringkas">
+        <div class="label">Laba bersih ${judul}</div>
+        <div class="nilai${lb < 0 ? " rugi" : ""}" id="laba-nilai" data-hitung></div>
+        <div class="ket">${pb ? `Margin ${pct(lb / pb)} dari penjualan bersih ${rp(pb)}` : ""}</div></div>
+      <div class="laba-tabel-wadah"><table class="laba-tabel" aria-label="Laba rugi ${judul}">
+        <thead><tr><th scope="col"><span class="tersembunyi">Pos</span></th>${kepala}</tr></thead>
+        <tbody>${isi}</tbody></table></div>
+      ${catatan.length ? `<p class="catatan">${catatan.join(" ")}</p>` : ""}`;
+    const el = $("laba-nilai");
+    el._nilai = labaTerakhir;   // berjalan dari angka sebelumnya, seperti kartu ringkasan
+    hitungNaik(el, lb, rp);
+    labaTerakhir = lb;
   }
 
   // ------------------------------------------------------------------ belum dihitung / belum lunas (non-Shopee)
@@ -954,9 +1061,8 @@
     $("label-retur").textContent = `Kecualikan retur (${nRetur} pesanan)`;
     const baris = tersaring();
     const [, , teks] = rentangPeriode();
-    const tglNon = DASAR === "kirim" ? "Tanggal Pengiriman" : "Tanggal Lunas";
-    const dasar = { semua: `Waktu Selesai (Shopee) dan ${tglNon} (non-Shopee)`, shopee: "Waktu Selesai (Dana Lepas)",
-      non: tglNon }[s];
+    const dasar = DASAR === "kirim" ? "tanggal kirim"
+      : { semua: "tanggal kirim (Shopee) dan Tanggal Lunas (non-Shopee)", shopee: "tanggal kirim", non: "Tanggal Lunas" }[s];
     const namaSumber = { semua: "", shopee: ADA_NON ? " Shopee" : "", non: " non-Shopee" }[s];
     $("ringkas-periode").textContent = `${teks} · ${fmtAngka.format(baris.length)} pesanan${namaSumber} menurut ${dasar}`;
     // bagian yang datanya hanya ada di Shopee: disembunyikan saat hanya non-Shopee, berlabel saat digabung
@@ -965,6 +1071,7 @@
     document.querySelectorAll(".lencana.khusus").forEach((el) => { el.hidden = s !== "semua"; });
     document.querySelectorAll(".legenda-sumber").forEach((el) => legendaSumber(el, s === "semua"));
     gambarKPI(baris);
+    gambarLaba();
     gambarBelum();
     gambarTren(baris);
     gambarSaluran(baris);
@@ -986,16 +1093,21 @@
     siapkan(data);
     if (window.Chart) Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     const ps = SEMUA.map((x) => x.p).filter((x) => typeof x === "number");
-    const jumlah = ADA_NON ? `${fmtAngka.format(PESANAN.length)} pesanan Shopee · ${fmtAngka.format(NON.length + BELUM.length)} non-Shopee`
-      : `${fmtAngka.format(PESANAN.length)} pesanan`;
-    $("info-data").innerHTML = `${jumlah} · ${ADA_NON ? "transaksi" : "dana lepas"} terakhir ${ps.length ? tglTeks(Math.max(...ps)) : "-"}` +
+    const nEst = PESANAN.filter((x) => x.est).length;
+    const shopeeTeks = `${fmtAngka.format(PESANAN.length - nEst)} pesanan${ADA_NON ? " Shopee" : ""}`
+      + (nEst ? ` (+${fmtAngka.format(nEst)} dana belum lepas)` : "");
+    const jumlah = ADA_NON ? `${shopeeTeks} · ${fmtAngka.format(NON.length + BELUM.length)} non-Shopee` : shopeeTeks;
+    $("info-data").innerHTML = `${jumlah} · transaksi terakhir ${ps.length ? tglTeks(Math.max(...ps)) : "-"}` +
       (data.dibuat ? `<br><span class="denyut" aria-hidden="true"></span>Diperbarui ${esc(dibuatTeks(data.dibuat))}` : "");
+    const ketShopee = "Pesanan Shopee yang sudah dikirim tetapi dananya belum lepas memakai Penghasilan Akhir perkiraan dari Shopee.";
     $("ket-dasar").textContent = {
-      kirim: "Periode memakai Waktu Selesai (Dana Lepas) untuk Shopee dan Tanggal Pengiriman untuk non-Shopee (konsinyasi: Tanggal Lunas), sesuai pengakuan pendapatan SAK EMKM. Uang yang diterima sebelum barang dikirim belum dihitung.",
-      lunas: "Periode memakai Waktu Selesai (Dana Lepas) untuk Shopee dan Tanggal Lunas untuk non-Shopee.",
-      kas: "Periode memakai Waktu Selesai (Dana Lepas) untuk Shopee dan Tanggal Lunas untuk non-Shopee. Penghasilan Akhir non-Shopee dihitung pada tanggal uang diterima (basis kas), termasuk DP pesanan yang belum lunas.",
+      kirim: "Periode memakai tanggal kirim untuk Shopee dan non-Shopee (konsinyasi: Tanggal Lunas), sesuai pengakuan pendapatan SAK EMKM. "
+        + ketShopee + " Uang non-Shopee yang diterima sebelum barang dikirim belum dihitung.",
+      lunas: "Periode memakai tanggal kirim untuk Shopee dan Tanggal Lunas untuk non-Shopee. " + ketShopee,
+      kas: "Periode memakai tanggal kirim untuk Shopee dan Tanggal Lunas untuk non-Shopee. " + ketShopee
+        + " Penghasilan Akhir non-Shopee dihitung pada tanggal uang diterima (basis kas), termasuk DP pesanan yang belum lunas.",
     }[DASAR];
-    if (!ADA_NON) $("ket-dasar").textContent = "Periode memakai Waktu Selesai (Dana Lepas).";
+    if (!ADA_NON) $("ket-dasar").textContent = "Periode memakai tanggal kirim, sesuai pengakuan pendapatan SAK EMKM. " + ketShopee;
     tampil("aplikasi");
     if (GERAK()) $("aplikasi").classList.add("tiba");
     if (!SUDAH_DIBUAT) { SUDAH_DIBUAT = true; buatSaringan(); }

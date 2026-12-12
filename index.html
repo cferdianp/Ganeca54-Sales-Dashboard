@@ -60,6 +60,11 @@
 
     <section class="kpi" id="kpi" aria-label="Ringkasan"></section>
 
+    <section class="grup" id="grup-laba" aria-labelledby="judul-laba" hidden>
+      <h2 id="judul-laba">Laba bersih <span class="lencana">Pembukuan</span></h2>
+      <article class="kartu kartu-laba" id="kartu-laba"></article>
+    </section>
+
     <section class="kartu belum" id="belum" aria-label="Pesanan non-Shopee belum lunas" hidden></section>
 
     <section class="grup">
@@ -118,7 +123,8 @@
 
     <footer class="kaki sub">
       Data dihitung dari file Excel penjualan Shopee dan non-Shopee, dan diperbarui otomatis setelah sinkron harian pukul 21.00 WIB.
-      <span id="ket-dasar">Periode memakai Waktu Selesai (Dana Lepas) untuk Shopee dan Tanggal Pengiriman untuk non-Shopee.</span>
+      Laba bersih diambil dari laporan laba rugi di file pembukuan bulanan.
+      <span id="ket-dasar">Periode memakai tanggal kirim untuk Shopee dan non-Shopee.</span>
     </footer>
   </div>
 

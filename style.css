@@ -304,9 +304,35 @@ h2::before {
 .tip-garis .baris i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .tip-garis .baris b { margin-left: auto; padding-left: 12px; color: var(--tinta); font-weight: 500; }
 
+/* arti Penghasilan Akhir: teks kecil, warna sama dengan teks kartu supaya kontrasnya tetap cukup */
+.kpi .utama .definisi { margin: 8px 0 0; max-width: 56ch; font-size: 12px; line-height: 16px; color: var(--hero-tinta); }
+
 /* porsi Shopee dan non-Shopee */
 .kpi .porsi .legenda { gap: 4px 16px; }
 .kpi .porsi .legenda .jml { color: var(--tinta-redup); font-size: 12px; }
+
+/* ------------------------------------------------------------------ laba bersih (pembukuan) */
+/* angka di kiri, laba rugi singkat di kanan; netral, tanpa warna sumber */
+.kartu-laba { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; }
+@media (min-width: 720px) { .kartu-laba { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; } }
+.laba-ringkas .label { font-size: 13px; line-height: 20px; color: var(--tinta-2); }
+.laba-ringkas .nilai { font-size: 28px; line-height: 32px; font-weight: 500; margin-top: 8px; white-space: nowrap; }
+.laba-ringkas .nilai.rugi { color: var(--turun); }
+.laba-ringkas .ket { font-size: 12px; line-height: 16px; color: var(--tinta-redup); margin-top: 4px; }
+.laba-tabel-wadah { overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
+.laba-tabel { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.laba-tabel th, .laba-tabel td { padding: 8px 0 8px 16px; text-align: right; white-space: nowrap; font-weight: 400; color: var(--tinta); }
+.laba-tabel th:first-child { padding-left: 0; text-align: left; color: var(--tinta-2); }
+/* di HP: total laba bersih sudah jadi angka besar di atas tabel */
+@media (max-width: 719px) { .laba-tabel .total { display: none; } }
+.laba-tabel thead th { padding-top: 0; vertical-align: bottom; font-size: 12px; line-height: 16px; color: var(--tinta-redup); }
+.laba-tabel .sementara { display: block; color: var(--tinta-redup); }
+.laba-tabel tbody tr { border-top: 1px solid var(--garis); }
+.laba-tabel tr.sub th:first-child, .laba-tabel tr.akhir th:first-child { color: var(--tinta); }
+.laba-tabel tr.akhir { border-top-color: var(--garis-kuat); }
+.laba-tabel tr.akhir th, .laba-tabel tr.akhir td { font-weight: 500; padding-bottom: 0; }
+.kartu-laba > .catatan { grid-column: 1 / -1; margin: 0; max-width: 96ch; }
+.tersembunyi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ------------------------------------------------------------------ belum dihitung (non-Shopee) */
 .belum { margin-top: var(--celah); }
