@@ -319,6 +319,20 @@ h2::before {
 .laba-ringkas .nilai { font-size: 28px; line-height: 32px; font-weight: 500; margin-top: 8px; white-space: nowrap; }
 .laba-ringkas .nilai.rugi { color: var(--turun); }
 .laba-ringkas .ket { font-size: 12px; line-height: 16px; color: var(--tinta-redup); margin-top: 4px; }
+/* jembatan: penjualan bersih → laba bersih; abu bertingkat, laba bersih hijau Ganeca */
+.jembatan { margin-top: 24px; }
+.jembatan-judul { font-size: 12px; line-height: 16px; color: var(--tinta-redup); margin-bottom: 8px; }
+.jb { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; padding: 4px 0; }
+.jb .nama { font-size: 12px; line-height: 16px; color: var(--tinta-2); }
+.jb .angka { font-size: 12px; line-height: 16px; color: var(--tinta-2); text-align: right; white-space: nowrap; }
+.jb .trek { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 2px; background: var(--trek); }
+.jb .trek i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; }
+.jb.awal .trek i { background: var(--tinta-redup); }
+.jb.kurang .trek i, .jb.tambah .trek i { background: color-mix(in srgb, var(--tinta-redup) 45%, transparent); }
+.jb.akhir .nama, .jb.akhir .angka { color: var(--tinta); font-weight: 500; }
+.jb.akhir .trek i { background: var(--titik-semua); }
+.jb.akhir.rugi .angka { color: var(--turun); }
+.jb.akhir.rugi .trek i { background: var(--turun); }
 .laba-tabel-wadah { overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
 .laba-tabel { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
 .laba-tabel th, .laba-tabel td { padding: 8px 0 8px 16px; text-align: right; white-space: nowrap; font-weight: 400; color: var(--tinta); }

@@ -613,6 +613,29 @@
   }
   let labaTerakhir = 0;
 
+  /** Jembatan (air terjun) dari penjualan bersih ke laba bersih untuk bulan-bulan yang tampil.
+   *  Tiap pos jadi batang mengambang di antara saldo sebelum dan sesudahnya; laba bersih selalu hijau
+   *  Ganeca (laba seluruh usaha, tidak ikut warna sumber), rugi merah. */
+  function jembatanLaba(v) {
+    let c = v.pb;
+    const langkah = [["Penjualan bersih", "awal", 0, v.pb, v.pb]];
+    for (const [nama, k] of [["HPP", "hpp"], ["Beban usaha", "bu"], ["Lain-lain", "lain"]]) {
+      langkah.push([nama, v[k] >= 0 ? "tambah" : "kurang", c, c + v[k], v[k]]);
+      c += v[k];
+    }
+    langkah.push(["Laba bersih", v.lb < 0 ? "akhir rugi" : "akhir", 0, v.lb, v.lb]);
+    const titik = langkah.flatMap((x) => [x[2], x[3]]);
+    const lo = Math.min(0, ...titik), hi = Math.max(0, ...titik), rentang = hi - lo || 1;
+    const persen = (x) => ((x - lo) / rentang * 100).toFixed(3) + "%";
+    const baris = langkah.map(([nama, kelas, x1, x2, nilai]) => `<div class="jb ${kelas}"><span class="nama">${nama}</span>`
+      + `<span class="angka">${kelas === "tambah" ? "+" : ""}${rpRingkas(nilai)}</span><span class="trek"><i style="left:${persen(Math.min(x1, x2))};`
+      + `width:${(Math.abs(x2 - x1) / rentang * 100).toFixed(3)}%"></i></span></div>`).join("");
+    const label = `Dari penjualan bersih ${rp(v.pb)}: HPP ${rp(v.hpp)}, beban usaha ${rp(v.bu)}, `
+      + `lain-lain ${rp(v.lain)}, laba bersih ${rp(v.lb)}`;
+    return `<div class="jembatan" role="img" aria-label="${label}"><div class="jembatan-judul" aria-hidden="true">`
+      + `Dari penjualan bersih ke laba bersih</div><div aria-hidden="true">${baris}</div></div>`;
+  }
+
   function gambarLaba() {
     const grup = $("grup-laba");
     grup.hidden = !LABA.length;
@@ -654,7 +677,8 @@
     $("kartu-laba").innerHTML = `<div class="laba-ringkas">
         <div class="label">Laba bersih ${judul}</div>
         <div class="nilai${lb < 0 ? " rugi" : ""}" id="laba-nilai" data-hitung></div>
-        <div class="ket">${pb ? `Margin ${pct(lb / pb)} dari penjualan bersih ${rp(pb)}` : ""}</div></div>
+        <div class="ket">${pb ? `Margin ${pct(lb / pb)} dari penjualan bersih ${rp(pb)}` : ""}</div>
+        ${jembatanLaba({ pb, hpp: jumlah("hpp"), bu: jumlah("bu"), lain: jumlah("lain"), lb })}</div>
       <div class="laba-tabel-wadah"><table class="laba-tabel" aria-label="Laba rugi ${judul}">
         <thead><tr><th scope="col"><span class="tersembunyi">Pos</span></th>${kepala}</tr></thead>
         <tbody>${isi}</tbody></table></div>
