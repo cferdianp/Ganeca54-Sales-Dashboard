@@ -613,27 +613,43 @@
   }
   let labaTerakhir = 0;
 
-  /** Jembatan (air terjun) dari penjualan bersih ke laba bersih untuk bulan-bulan yang tampil.
-   *  Tiap pos jadi batang mengambang di antara saldo sebelum dan sesudahnya; laba bersih selalu hijau
-   *  Ganeca (laba seluruh usaha, tidak ikut warna sumber), rugi merah. */
+  const fmtSatu = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  /** "28,7 jt", "6 rb": angka di atas kolom air terjun; angka persisnya ada di tabel. */
+  function jtRingkas(x) {
+    const a = Math.abs(x);
+    return a >= 1e6 ? fmtSatu.format(a / 1e6) + " jt" : a >= 1e3 ? fmtAngka.format(a / 1e3) + " rb" : fmtAngka.format(a);
+  }
+
+  /** Air terjun dari penjualan bersih ke laba bersih untuk bulan-bulan yang tampil, urut seperti laporan laba rugi.
+   *  Kolom total (penjualan bersih, laba kotor, laba bersih) berdiri dari nol; tiap pos lain mengambang dari saldo
+   *  sebelumnya, dan pengurang "jatuh" ke bawah. Laba bersih hijau Ganeca (laba seluruh usaha, tidak ikut warna
+   *  sumber), rugi merah. Angka persen = bagian dari penjualan bersih. */
   function jembatanLaba(v) {
-    let c = v.pb;
-    const langkah = [["Penjualan bersih", "awal", 0, v.pb, v.pb]];
-    for (const [nama, k] of [["HPP", "hpp"], ["Beban usaha", "bu"], ["Lain-lain", "lain"]]) {
-      langkah.push([nama, v[k] >= 0 ? "tambah" : "kurang", c, c + v[k], v[k]]);
-      c += v[k];
-    }
-    langkah.push(["Laba bersih", v.lb < 0 ? "akhir rugi" : "akhir", 0, v.lb, v.lb]);
-    const titik = langkah.flatMap((x) => [x[2], x[3]]);
+    const kolom = [];
+    let c = 0;
+    const total = (nama, n, kelas) => { kolom.push({ nama, kelas, a: 0, b: n, n }); c = n; };
+    const pos = (nama, n) => { kolom.push({ nama, kelas: n >= 0 ? "tambah" : "kurang", a: c, b: c + n, n }); c += n; };
+    total("Penjualan bersih", v.pb, "total");
+    pos("HPP", v.hpp);
+    total("Laba kotor", v.lk, "total sub");
+    pos("Beban usaha", v.bu);
+    pos("Lain-lain", v.lain);
+    total("Laba bersih", v.lb, v.lb < 0 ? "akhir rugi" : "akhir");
+    const titik = kolom.flatMap((x) => [x.a, x.b]);
     const lo = Math.min(0, ...titik), hi = Math.max(0, ...titik), rentang = hi - lo || 1;
-    const persen = (x) => ((x - lo) / rentang * 100).toFixed(3) + "%";
-    const baris = langkah.map(([nama, kelas, x1, x2, nilai]) => `<div class="jb ${kelas}"><span class="nama">${nama}</span>`
-      + `<span class="angka">${kelas === "tambah" ? "+" : ""}${rpRingkas(nilai)}</span><span class="trek"><i style="left:${persen(Math.min(x1, x2))};`
-      + `width:${(Math.abs(x2 - x1) / rentang * 100).toFixed(3)}%"></i></span></div>`).join("");
-    const label = `Dari penjualan bersih ${rp(v.pb)}: HPP ${rp(v.hpp)}, beban usaha ${rp(v.bu)}, `
+    const p = (x) => ((x - lo) / rentang * 100).toFixed(3) + "%";
+    const tanda = (x) => (x.kelas === "kurang" ? "−" : x.kelas === "tambah" ? "+" : x.n < 0 ? "−" : "");
+    const isi = kolom.map((x, i) => `<div class="jb ${x.kelas}" style="--bawah:${p(Math.min(x.a, x.b))};--tinggi:${
+      (Math.abs(x.b - x.a) / rentang * 100).toFixed(3)}%;--ujung:${p(x.b)};--urut:${i}"><i class="batang"></i>`
+      + `<span class="sambung"></span><span class="angka">${tanda(x)}${jtRingkas(x.n)}</span></div>`).join("");
+    const nama = kolom.map((x) => `<span class="${x.kelas}"><span>${x.nama}</span>`
+      + `<small>${v.pb ? pct(Math.abs(x.n) / v.pb) : ""}</small></span>`).join("");
+    const label = `Dari penjualan bersih ${rp(v.pb)}: HPP ${rp(v.hpp)}, laba kotor ${rp(v.lk)}, beban usaha ${rp(v.bu)}, `
       + `lain-lain ${rp(v.lain)}, laba bersih ${rp(v.lb)}`;
-    return `<div class="jembatan" role="img" aria-label="${label}"><div class="jembatan-judul" aria-hidden="true">`
-      + `Dari penjualan bersih ke laba bersih</div><div aria-hidden="true">${baris}</div></div>`;
+    return `<div class="jembatan" role="img" aria-label="${label}">`
+      + `<div class="jembatan-judul" aria-hidden="true">Dari penjualan bersih ke laba bersih</div>`
+      + `<div class="jb-plot" aria-hidden="true" style="--nol:${p(0)}">${isi}</div>`
+      + `<div class="jb-nama" aria-hidden="true">${nama}</div></div>`;
   }
 
   function gambarLaba() {
@@ -674,15 +690,15 @@
     const isi = POS_LABA.map(([k, nama, kelas, lengkap]) => `<tr${kelas ? ` class="${kelas}"` : ""}><th scope="row"${
       lengkap ? ` title="${lengkap}"` : ""}>${nama}</th>${bulan.map((x) => `<td>${sel(x[k])}</td>`).join("")}${
       banyak ? `<td class="total">${rp(jumlah(k))}</td>` : ""}</tr>`).join("");
-    $("kartu-laba").innerHTML = `<div class="laba-ringkas">
+    $("kartu-laba").innerHTML = `<div class="laba-utama"><div class="laba-ringkas">
         <div class="label">Laba bersih ${judul}</div>
         <div class="nilai${lb < 0 ? " rugi" : ""}" id="laba-nilai" data-hitung></div>
-        <div class="ket">${pb ? `Margin ${pct(lb / pb)} dari penjualan bersih ${rp(pb)}` : ""}</div>
-        ${jembatanLaba({ pb, hpp: jumlah("hpp"), bu: jumlah("bu"), lain: jumlah("lain"), lb })}</div>
-      <div class="laba-tabel-wadah"><table class="laba-tabel" aria-label="Laba rugi ${judul}">
+        <div class="ket">${pb ? `Margin ${pct(lb / pb)} dari penjualan bersih ${rp(pb)}` : ""}</div></div>
+        ${jembatanLaba({ pb, hpp: jumlah("hpp"), lk: jumlah("lk"), bu: jumlah("bu"), lain: jumlah("lain"), lb })}</div>
+      <div class="laba-rinci"><div class="laba-tabel-wadah"><table class="laba-tabel" aria-label="Laba rugi ${judul}">
         <thead><tr><th scope="col"><span class="tersembunyi">Pos</span></th>${kepala}</tr></thead>
         <tbody>${isi}</tbody></table></div>
-      ${catatan.length ? `<p class="catatan">${catatan.join(" ")}</p>` : ""}`;
+      ${catatan.length ? `<p class="catatan">${catatan.join(" ")}</p>` : ""}</div>`;
     const el = $("laba-nilai");
     el._nilai = labaTerakhir;   // berjalan dari angka sebelumnya, seperti kartu ringkasan
     hitungNaik(el, lb, rp);

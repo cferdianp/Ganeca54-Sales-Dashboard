@@ -312,27 +312,57 @@ h2::before {
 .kpi .porsi .legenda .jml { color: var(--tinta-redup); font-size: 12px; }
 
 /* ------------------------------------------------------------------ laba bersih (pembukuan) */
-/* angka di kiri, laba rugi singkat di kanan; netral, tanpa warna sumber */
-.kartu-laba { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; }
-@media (min-width: 720px) { .kartu-laba { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; } }
+/* kiri: angka laba dan air terjun (bagian yang menonjol); kanan: tabel laba rugi dan catatan. Netral, tanpa warna sumber */
+.kartu-laba { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 40px; }
+@media (min-width: 960px) { .kartu-laba { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; } }
 .laba-ringkas .label { font-size: 13px; line-height: 20px; color: var(--tinta-2); }
 .laba-ringkas .nilai { font-size: 28px; line-height: 32px; font-weight: 500; margin-top: 8px; white-space: nowrap; }
 .laba-ringkas .nilai.rugi { color: var(--turun); }
 .laba-ringkas .ket { font-size: 12px; line-height: 16px; color: var(--tinta-redup); margin-top: 4px; }
-/* jembatan: penjualan bersih → laba bersih; abu bertingkat, laba bersih hijau Ganeca */
-.jembatan { margin-top: 24px; }
-.jembatan-judul { font-size: 12px; line-height: 16px; color: var(--tinta-redup); margin-bottom: 8px; }
-.jb { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; padding: 4px 0; }
-.jb .nama { font-size: 12px; line-height: 16px; color: var(--tinta-2); }
-.jb .angka { font-size: 12px; line-height: 16px; color: var(--tinta-2); text-align: right; white-space: nowrap; }
-.jb .trek { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 2px; background: var(--trek); }
-.jb .trek i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; }
-.jb.awal .trek i { background: var(--tinta-redup); }
-.jb.kurang .trek i, .jb.tambah .trek i { background: color-mix(in srgb, var(--tinta-redup) 45%, transparent); }
-.jb.akhir .nama, .jb.akhir .angka { color: var(--tinta); font-weight: 500; }
-.jb.akhir .trek i { background: var(--titik-semua); }
+.laba-rinci > .catatan { margin: 16px 0 0; }
+
+/* air terjun: penjualan bersih → laba bersih. Total abu tua, pengurang abu muda yang jatuh dari saldo sebelumnya,
+   laba bersih hijau Ganeca. Angka di atas kolom, nama dan persen dari penjualan bersih di bawah. */
+.jembatan { margin-top: 24px; container-type: inline-size; }
+.jembatan-judul { font-size: 12px; line-height: 16px; color: var(--tinta-redup); }
+.jb-plot { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 12px;
+  height: 240px; margin-top: 32px; }
+.jb-plot::after { content: ""; position: absolute; left: 0; right: 0; bottom: var(--nol); height: 1px; background: var(--garis-kuat); }
+.jb { position: relative; }
+.jb .batang { position: absolute; left: 8%; right: 8%; bottom: var(--bawah); height: var(--tinggi); min-height: 2px;
+  border-radius: 4px; transform-origin: bottom; animation: tumbuh var(--masuk) var(--ease) calc(var(--urut) * 60ms) both; }
+.jb.kurang .batang { transform-origin: top; }
+.jb.total .batang { background: var(--tinta-redup); }
+.jb.total.sub .batang { background: color-mix(in srgb, var(--tinta-redup) 75%, transparent); }
+.jb.kurang .batang, .jb.tambah .batang { background: color-mix(in srgb, var(--tinta-redup) 35%, transparent); }
+.jb.akhir .batang { background: var(--titik-semua); }
+.jb.akhir.rugi .batang { background: var(--turun); }
+/* garis putus dari ujung satu kolom ke kolom berikutnya, pada saldo sesudah pos itu */
+.jb .sambung { position: absolute; left: 92%; width: calc(16% + 12px); bottom: var(--ujung); border-top: 1px dashed var(--garis-kuat);
+  animation: muncul var(--sedang) var(--ease) calc(var(--urut) * 60ms + 200ms) both; }
+.jb:last-child .sambung { display: none; }
+.jb .angka { position: absolute; left: -6px; right: -6px; bottom: calc(var(--bawah) + var(--tinggi) + 8px); text-align: center;
+  font-size: 13px; line-height: 16px; color: var(--tinta-2); white-space: nowrap; font-variant-numeric: tabular-nums;
+  animation: muncul var(--sedang) var(--ease) calc(var(--urut) * 60ms + 200ms) both; }
+.jb.total .angka { color: var(--tinta); }
+.jb.akhir .angka { font-size: 16px; line-height: 20px; font-weight: 500; color: var(--titik-semua); }
 .jb.akhir.rugi .angka { color: var(--turun); }
-.jb.akhir.rugi .trek i { background: var(--turun); }
+.jb-nama { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 12px; margin-top: 12px; }
+.jb-nama > span { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  font-size: 12px; line-height: 16px; color: var(--tinta-2); }
+.jb-nama small { font-size: 12px; line-height: 16px; color: var(--tinta-redup); font-variant-numeric: tabular-nums; }
+.jb-nama > .total, .jb-nama > .akhir { color: var(--tinta); }
+.jb-nama > .akhir { font-weight: 500; }
+@keyframes tumbuh { from { transform: scaleY(0); } }
+@keyframes muncul { from { opacity: 0; } }
+@container (max-width: 480px) {
+  .jb-plot { height: 192px; column-gap: 4px; margin-top: 28px; }
+  .jb-nama { column-gap: 4px; }
+  .jb .sambung { width: calc(16% + 4px); }
+  .jb .angka { font-size: 11px; }
+  .jb.akhir .angka { font-size: 13px; line-height: 16px; }
+  .jb-nama > span, .jb-nama small { font-size: 11px; }
+}
 .laba-tabel-wadah { overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
 .laba-tabel { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
 .laba-tabel th, .laba-tabel td { padding: 8px 0 8px 16px; text-align: right; white-space: nowrap; font-weight: 400; color: var(--tinta); }
